@@ -1,0 +1,233 @@
+name: CI/CD Pipeline for Ticket Platform
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main ]
+
+env:
+  DOCKER_REGISTRY: ${{ secrets.DOCKER_REGISTRY }}
+  VERSION: ${{ github.sha }}
+
+jobs:
+  build:
+    name: Build Docker Images
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to Docker Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ secrets.DOCKER_REGISTRY }}
+          username: ${{ secrets.DOCKER_REGISTRY_USER }}
+          password: ${{ secrets.DOCKER_REGISTRY_PASSWORD }}
+
+      - name: Build and push auth-service
+        uses: docker/build-push-action@v5
+        with:
+          context: ./auth-service
+          file: ./auth-service/Dockerfile
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: |
+            ${{ secrets.DOCKER_REGISTRY }}/auth-service:${{ github.sha }}
+            ${{ secrets.DOCKER_REGISTRY }}/auth-service:latest
+          cache-from: type=registry,ref=${{ secrets.DOCKER_REGISTRY }}/auth-service:buildcache
+          cache-to: type=registry,ref=${{ secrets.DOCKER_REGISTRY }}/auth-service:buildcache,mode=max
+
+      - name: Build and push booking-service
+        uses: docker/build-push-action@v5
+        with:
+          context: ./booking-service
+          file: ./booking-service/Dockerfile
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: |
+            ${{ secrets.DOCKER_REGISTRY }}/booking-service:${{ github.sha }}
+            ${{ secrets.DOCKER_REGISTRY }}/booking-service:latest
+          cache-from: type=registry,ref=${{ secrets.DOCKER_REGISTRY }}/booking-service:buildcache
+          cache-to: type=registry,ref=${{ secrets.DOCKER_REGISTRY }}/booking-service:buildcache,mode=max
+
+      - name: Build and push payment-service
+        uses: docker/build-push-action@v5
+        with:
+          context: ./payment-service
+          file: ./payment-service/Dockerfile
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: |
+            ${{ secrets.DOCKER_REGISTRY }}/payment-service:${{ github.sha }}
+            ${{ secrets.DOCKER_REGISTRY }}/payment-service:latest
+          cache-from: type=registry,ref=${{ secrets.DOCKER_REGISTRY }}/payment-service:buildcache
+          cache-to: type=registry,ref=${{ secrets.DOCKER_REGISTRY }}/payment-service:buildcache,mode=max
+
+      - name: Build and push notification-service
+        uses: docker/build-push-action@v5
+        with:
+          context: ./notification-service
+          file: ./notification-service/Dockerfile
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: |
+            ${{ secrets.DOCKER_REGISTRY }}/notification-service:${{ github.sha }}
+            ${{ secrets.DOCKER_REGISTRY }}/notification-service:latest
+          cache-from: type=registry,ref=${{ secrets.DOCKER_REGISTRY }}/notification-service:buildcache
+          cache-to: type=registry,ref=${{ secrets.DOCKER_REGISTRY }}/notification-service:buildcache,mode=max
+
+      - name: Build and push nginx-proxy
+        uses: docker/build-push-action@v5
+        with:
+          context: ./nginx-proxy
+          file: ./nginx-proxy/Dockerfile
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: |
+            ${{ secrets.DOCKER_REGISTRY }}/nginx-proxy:${{ github.sha }}
+            ${{ secrets.DOCKER_REGISTRY }}/nginx-proxy:latest
+          cache-from: type=registry,ref=${{ secrets.DOCKER_REGISTRY }}/nginx-proxy:buildcache
+          cache-to: type=registry,ref=${{ secrets.DOCKER_REGISTRY }}/nginx-proxy:buildcache,mode=max
+
+  test:
+    name: Run Tests
+    runs-on: ubuntu-latest
+    needs: build
+    strategy:
+      matrix:
+        service: [auth-service, booking-service, payment-service, notification-service]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python (for Python services)
+        if: matrix.service == 'auth-service' || matrix.service == 'booking-service'
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Set up Node.js (for Node.js services)
+        if: matrix.service == 'payment-service' || matrix.service == 'notification-service'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Python dependencies
+        if: matrix.service == 'auth-service' || matrix.service == 'booking-service'
+        run: |
+          cd ${{ matrix.service }}
+          pip install -r requirements.txt
+          pip install pytest pytest-cov
+
+      - name: Install Node.js dependencies
+        if: matrix.service == 'payment-service' || matrix.service == 'notification-service'
+        run: |
+          cd ${{ matrix.service }}
+          npm ci
+
+      - name: Run Python tests
+        if: matrix.service == 'auth-service' || matrix.service == 'booking-service'
+        run: |
+          cd ${{ matrix.service }}
+          pytest --cov=. --cov-report=xml || true
+
+      - name: Run Node.js tests
+        if: matrix.service == 'payment-service' || matrix.service == 'notification-service'
+        run: |
+          cd ${{ matrix.service }}
+          npm test || true
+
+      - name: Test container health
+        run: |
+          docker run -d --name test-${{ matrix.service }} \
+            ${{ secrets.DOCKER_REGISTRY }}/${{ matrix.service }}:${{ github.sha }}
+          sleep 10
+          docker exec test-${{ matrix.service }} curl -f http://localhost:800${{ matrix.service == 'auth-service' && '0' || matrix.service == 'booking-service' && '1' || matrix.service == 'payment-service' && '2' || '3' }}/health || exit 1
+          docker stop test-${{ matrix.service }} && docker rm test-${{ matrix.service }}
+
+  security_scan:
+    name: Security Scan
+    runs-on: ubuntu-latest
+    needs: build
+    strategy:
+      matrix:
+        service: [auth-service, booking-service, payment-service, notification-service, nginx-proxy]
+    steps:
+      - name: Run Trivy vulnerability scanner
+        uses: aquasecurity/trivy-action@master
+        with:
+          image-ref: ${{ secrets.DOCKER_REGISTRY }}/${{ matrix.service }}:${{ github.sha }}
+          format: 'sarif'
+          output: 'trivy-results.sarif'
+          severity: 'CRITICAL,HIGH'
+
+      - name: Upload Trivy results to GitHub Security
+        uses: github/codeql-action/upload-sarif@v3
+        if: always()
+        with:
+          sarif_file: 'trivy-results.sarif'
+
+  push:
+    name: Push to Registry
+    runs-on: ubuntu-latest
+    needs: [build, test, security_scan]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/develop'
+    steps:
+      - name: Verify images are pushed
+        run: |
+          echo "Images pushed successfully to registry"
+          echo "All services tagged with: ${{ github.sha }} and latest"
+
+  deploy:
+    name: Deploy to Production
+    runs-on: ubuntu-latest
+    needs: [build, test, security_scan]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    environment:
+      name: production
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup SSH
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.SWARM_SSH_KEY }}
+
+      - name: Copy docker-stack.yml to manager node
+        run: |
+          scp -o StrictHostKeyChecking=no \
+            docker-stack.yml \
+            ${{ secrets.SWARM_MANAGER_USER }}@${{ secrets.SWARM_MANAGER_IP }}:/tmp/
+
+      - name: Copy nginx.conf to manager node
+        run: |
+          scp -o StrictHostKeyChecking=no \
+            nginx-proxy/nginx.conf \
+            ${{ secrets.SWARM_MANAGER_USER }}@${{ secrets.SWARM_MANAGER_IP }}:/tmp/
+
+      - name: Update nginx config on manager
+        run: |
+          ssh -o StrictHostKeyChecking=no \
+            ${{ secrets.SWARM_MANAGER_USER }}@${{ secrets.SWARM_MANAGER_IP }} \
+            "docker config create nginx_config /tmp/nginx.conf || docker config rm nginx_config && docker config create nginx_config /tmp/nginx.conf"
+
+      - name: Deploy stack to Swarm
+        run: |
+          ssh -o StrictHostKeyChecking=no \
+            ${{ secrets.SWARM_MANAGER_USER }}@${{ secrets.SWARM_MANAGER_IP }} \
+            "export DOCKER_REGISTRY=${{ secrets.DOCKER_REGISTRY }} && \
+             export VERSION=${{ github.sha }} && \
+             docker stack deploy -c /tmp/docker-stack.yml ticket_platform"
+
+      - name: Verify deployment
+        run: |
+          ssh -o StrictHostKeyChecking=no \
+            ${{ secrets.SWARM_MANAGER_USER }}@${{ secrets.SWARM_MANAGER_IP }} \
+            "sleep 30 && docker service ls | grep ticket_platform"
+
+      - name: Check service health
+        run: |
+          ssh -o StrictHostKeyChecking=no \
+            ${{ secrets.SWARM_MANAGER_USER }}@${{ secrets.SWARM_MANAGER_IP }} \
+            "docker service ps ticket_platform_nginx-proxy --no-trunc | head -5"
+

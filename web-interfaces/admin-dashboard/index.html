@@ -1,0 +1,198 @@
+﻿<!DOCTYPE html>
+<html>
+<head>
+    <title>Статистика билетов</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="script.js" defer></script>
+</head>
+<body>
+    <header>
+        <h1>📊 Статистика билетов</h1>
+    </header>
+
+    <div class="container">
+        <nav>
+            <a href="#" onclick="showSection('stats')" class="active">📊 Статистика</a>
+            <a href="#" onclick="showSection('routes')">📍 Маршруты</a>
+            <a href="#" onclick="showSection('tickets')">🎫 Билеты</a>
+        </nav>
+
+        <main>
+            <!-- Секция Статистика (видна по умолчанию) -->
+            <div id="stats-section" class="section active-section">
+                <div class="stats">
+                    <div class="stat-box">
+                        <h2 id="tickets-sold">1,248</h2>
+                        <p>Билетов продано</p>
+                    </div>
+                    <div class="stat-box">
+                        <h2 id="revenue">254,300 ₽</h2>
+                        <p>Выручка</p>
+                    </div>
+                    <div class="stat-box">
+                        <h2 id="routes-count">24</h2>
+                        <p>Маршрутов</p>
+                    </div>
+                </div>
+
+                <hr>
+
+                <h2>🎫 Последние билеты</h2>
+                <table>
+                    <thead>
+                        <tr>
+                            <th>ID</th>
+                            <th>Имя</th>
+                            <th>Сумма</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tickets-table">
+                        <tr>
+                            <td>TXN-7891</td>
+                            <td>Иванов А.П.</td>
+                            <td>2,500 ₽</td>
+                        </tr>
+                        <tr>
+                            <td>TXN-7890</td>
+                            <td>Петрова М.С.</td>
+                            <td>1,800 ₽</td>
+                        </tr>
+                        <tr>
+                            <td>TXN-7889</td>
+                            <td>Сидоров В.К.</td>
+                            <td>1,200 ₽</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- Секция Маршруты (скрыта по умолчанию) -->
+            <div id="routes-section" class="section">
+                <h2>📍 Список маршрутов</h2>
+                <div class="routes-list">
+                    <div class="route-card">
+                        <h3>Москва → Санкт-Петербург</h3>
+                        <p><strong>Дистанция:</strong> 710 км</p>
+                        <p><strong>Время в пути:</strong> 8 часов</p>
+                        <p><strong>Цена:</strong> 2,500 ₽</p>
+                        <p><strong>Расписание:</strong> 08:00, 14:00, 20:00</p>
+                    </div>
+                    <div class="route-card">
+                        <h3>Казань → Уфа</h3>
+                        <p><strong>Дистанция:</strong> 525 км</p>
+                        <p><strong>Время в пути:</strong> 6 часов</p>
+                        <p><strong>Цена:</strong> 1,800 ₽</p>
+                        <p><strong>Расписание:</strong> 09:30, 17:00</p>
+                    </div>
+                    <div class="route-card">
+                        <h3>Новосибирск → Омск</h3>
+                        <p><strong>Дистанция:</strong> 640 км</p>
+                        <p><strong>Время в пути:</strong> 7.5 часов</p>
+                        <p><strong>Цена:</strong> 1,200 ₽</p>
+                        <p><strong>Расписание:</strong> 07:00, 15:00, 22:00</p>
+                    </div>
+                    <div class="route-card">
+                        <h3>Сочи → Краснодар</h3>
+                        <p><strong>Дистанция:</strong> 290 км</p>
+                        <p><strong>Время в пути:</strong> 4 часа</p>
+                        <p><strong>Цена:</strong> 900 ₽</p>
+                        <p><strong>Расписание:</strong> 06:00, 10:00, 14:00, 18:00</p>
+                    </div>
+                </div>
+                
+                <div class="route-stats">
+                    <h3>📈 Статистика по маршрутам</h3>
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Маршрут</th>
+                                <th>Продано билетов</th>
+                                <th>Выручка</th>
+                                <th>Загрузка</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td>Москва → СПб</td>
+                                <td>342</td>
+                                <td>855,000 ₽</td>
+                                <td>85%</td>
+                            </tr>
+                            <tr>
+                                <td>Казань → Уфа</td>
+                                <td>215</td>
+                                <td>387,000 ₽</td>
+                                <td>72%</td>
+                            </tr>
+                            <tr>
+                                <td>Новосибирск → Омск</td>
+                                <td>189</td>
+                                <td>226,800 ₽</td>
+                                <td>68%</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Секция Билеты (скрыта по умолчанию) -->
+            <div id="tickets-section" class="section">
+                <h2>🎫 Все билеты</h2>
+                <div class="filters">
+                    <input type="text" id="search-tickets" placeholder="🔍 Поиск по имени или ID...">
+                    <select id="status-filter">
+                        <option value="all">Все статусы</option>
+                        <option value="paid">Оплачено</option>
+                        <option value="pending">В обработке</option>
+                        <option value="cancelled">Отменено</option>
+                    </select>
+                </div>
+                
+                <table class="all-tickets">
+                    <thead>
+                        <tr>
+                            <th>ID билета</th>
+                            <th>Пассажир</th>
+                            <th>Маршрут</th>
+                            <th>Дата</th>
+                            <th>Цена</th>
+                            <th>Статус</th>
+                        </tr>
+                    </thead>
+                    <tbody id="all-tickets-table">
+                        <!-- Данные загружаются через JS -->
+                    </tbody>
+                </table>
+                
+                <div class="ticket-summary">
+                    <h3>📊 Сводка по билетам</h3>
+                    <div class="summary-stats">
+                        <div class="summary-item">
+                            <span class="summary-label">Всего билетов:</span>
+                            <span class="summary-value">1,248</span>
+                        </div>
+                        <div class="summary-item">
+                            <span class="summary-label">Оплачено:</span>
+                            <span class="summary-value">1,120</span>
+                        </div>
+                        <div class="summary-item">
+                            <span class="summary-label">В обработке:</span>
+                            <span class="summary-value">45</span>
+                        </div>
+                        <div class="summary-item">
+                            <span class="summary-label">Отменено:</span>
+                            <span class="summary-value">83</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <button onclick="updateData()">🔄 Обновить данные</button>
+        </main>
+    </div>
+
+    <footer>
+        <p>Система управления билетами для транспорта • 2025</p>
+    </footer>
+</body>
+</html>

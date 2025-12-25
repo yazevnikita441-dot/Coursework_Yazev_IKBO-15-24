@@ -1,0 +1,324 @@
+version: '3.8'
+
+services:
+  # PostgreSQL Database
+  postgres:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER_FILE: /run/secrets/postgres_user
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      POSTGRES_DB: ticket_db
+    secrets:
+      - postgres_user
+      - postgres_password
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - database_network
+    deploy:
+      placement:
+        constraints:
+          - node.labels.role == database
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+        max_attempts: 3
+        window: 120s
+      update_config:
+        parallelism: 1
+        delay: 10s
+        failure_action: rollback
+        order: stop-first
+      rollback_config:
+        parallelism: 1
+        delay: 0s
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$(cat /run/secrets/postgres_user)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  # Redis Cache
+  redis:
+    image: redis:7-alpine
+    entrypoint: /bin/sh
+    command: -c 'redis-server --requirepass "$$$$$$(cat /run/secrets/redis_password)"'
+    secrets:
+      - redis_password
+    volumes:
+      - redis_data:/data
+    networks:
+      - backend_network
+      - database_network
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+        max_attempts: 3
+        window: 120s
+      update_config:
+        parallelism: 1
+        delay: 10s
+        failure_action: rollback
+      rollback_config:
+        parallelism: 1
+        delay: 0s
+    healthcheck:
+      test: ["CMD", "redis-cli", "--raw", "incr", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  # Auth Service
+  auth-service:
+    image: ${DOCKER_REGISTRY}/auth-service:${VERSION:-latest}
+    environment:
+      - AUTH_DB_HOST=postgres
+      - AUTH_DB_PORT=5432
+      - AUTH_DB_USER_FILE=/run/secrets/postgres_user
+      - AUTH_DB_PASSWORD_FILE=/run/secrets/postgres_password
+      - AUTH_DB_NAME=ticket_db
+      - REDIS_PASSWORD_FILE=/run/secrets/redis_password
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - JWT_SECRET_FILE=/run/secrets/jwt_secret
+    secrets:
+      - postgres_user
+      - postgres_password
+      - jwt_secret
+    networks:
+      - backend_network
+      - database_network
+    deploy:
+      replicas: 2
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+        max_attempts: 5
+        window: 120s
+      update_config:
+        parallelism: 1
+        delay: 10s
+        failure_action: rollback
+        order: start-first
+      rollback_config:
+        parallelism: 1
+        delay: 0s
+      placement:
+        constraints:
+          - node.role != database
+    healthcheck:
+      test: ["CMD", "python", "-c", "import requests; requests.get('http://localhost:8000/health')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # Booking Service
+  booking-service:
+    image: ${DOCKER_REGISTRY}/booking-service:${VERSION:-latest}
+    environment:
+      - BOOKING_DB_HOST=postgres
+      - BOOKING_DB_PORT=5432
+      - BOOKING_DB_USER_FILE=/run/secrets/postgres_user
+      - BOOKING_DB_PASSWORD_FILE=/run/secrets/postgres_password
+      - BOOKING_DB_NAME=ticket_db
+      - REDIS_PASSWORD_FILE=/run/secrets/redis_password
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - AUTH_SERVICE_URL=http://auth-service:8000
+    secrets:
+      - postgres_user
+      - postgres_password
+    networks:
+      - backend_network
+      - database_network
+    deploy:
+      replicas: 2
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+        max_attempts: 5
+        window: 120s
+      update_config:
+        parallelism: 1
+        delay: 10s
+        failure_action: rollback
+        order: start-first
+      rollback_config:
+        parallelism: 1
+        delay: 0s
+      placement:
+        constraints:
+          - node.role != database
+    healthcheck:
+      test: ["CMD", "python", "-c", "import requests; requests.get('http://localhost:8001/health')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # Payment Service (Global mode - one per node)
+  payment-service:
+    image: ${DOCKER_REGISTRY}/payment-service:${VERSION:-latest}
+    environment:
+      - PORT=8002
+      - REDIS_PASSWORD_FILE=/run/secrets/redis_password
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+    secrets:
+      - redis_password
+    networks:
+      - backend_network
+    deploy:
+      mode: global
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+        max_attempts: 5
+        window: 120s
+      update_config:
+        parallelism: 1
+        delay: 10s
+        failure_action: rollback
+        order: start-first
+      rollback_config:
+        parallelism: 1
+        delay: 0s
+      placement:
+        constraints:
+          - node.role != database
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://localhost:8002/health', (r) => {process.exit(r.statusCode === 200 ? 0 : 1)})"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # Notification Service
+  notification-service:
+    image: ${DOCKER_REGISTRY}/notification-service:${VERSION:-latest}
+    environment:
+      - PORT=8003
+      - REDIS_PASSWORD_FILE=/run/secrets/redis_password
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+    secrets:
+      - redis_password
+    networks:
+      - backend_network
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+        max_attempts: 3
+        window: 120s
+      update_config:
+        parallelism: 1
+        delay: 10s
+        failure_action: rollback
+      rollback_config:
+        parallelism: 1
+        delay: 0s
+      placement:
+        constraints:
+          - node.role != database
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://localhost:8003/health', (r) => {process.exit(r.statusCode === 200 ? 0 : 1)})"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # Nginx Proxy
+  nginx-proxy:
+    image: ${DOCKER_REGISTRY}/nginx-proxy:${VERSION:-latest}
+    configs:
+      - source: nginx_config
+        target: /etc/nginx/nginx.conf
+    networks:
+      - frontend_network
+      - backend_network
+    deploy:
+      replicas: 2
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+        max_attempts: 5
+        window: 120s
+      update_config:
+        parallelism: 1
+        delay: 10s
+        failure_action: rollback
+        order: start-first
+      rollback_config:
+        parallelism: 1
+        delay: 0s
+      placement:
+        constraints:
+          - node.role != database
+      labels:
+        - "traefik.enable=false"
+    ports:
+      - target: 80
+        published: 80
+        protocol: tcp
+        mode: ingress
+      - target: 443
+        published: 443
+        protocol: tcp
+        mode: ingress
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+networks:
+  frontend_network:
+    driver: overlay
+    name: ticket_frontend_network
+    attachable: true
+  backend_network:
+    driver: overlay
+    name: ticket_backend_network
+    attachable: true
+  database_network:
+    driver: overlay
+    name: ticket_database_network
+    attachable: true
+    internal: true
+
+volumes:
+  postgres_data:
+    driver: local
+    name: ticket_postgres_data
+  redis_data:
+    driver: local
+    name: ticket_redis_data
+
+configs:
+  nginx_config:
+    external: true
+    name: nginx_config
+
+secrets:
+  postgres_user:
+    external: true
+    name: postgres_user
+  postgres_password:
+    external: true
+    name: postgres_password
+  redis_password:
+    external: true
+    name: redis_password
+  jwt_secret:
+    external: true
+    name: jwt_secret
+
